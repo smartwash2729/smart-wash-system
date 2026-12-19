@@ -81,9 +81,12 @@
         </div>
 
         <div class="card">
-          <div class="topbar" style="margin-bottom:10px;">
+          <div class="topbar" style="margin-bottom:10px;flex-wrap:wrap;gap:8px;">
             <h3 style="margin:0;">جدول الطلبات</h3>
-            <input id="orderSearchInput" type="text" placeholder="بحث بالاسم / الكود / الهاتف / رقم الطلب" style="max-width:320px;margin:0;" />
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <input id="orderSearchInput" type="text" placeholder="بحث بالاسم / الكود / الهاتف / رقم الطلب" style="width:260px;margin:0;" />
+              <button id="exportOrdersCsvBtn" type="button" class="btn btn-ghost">تصدير CSV</button>
+            </div>
           </div>
           <div class="table-wrap">
             <table>
@@ -99,7 +102,7 @@
                   <th>المدفوع</th>
                   <th>المتبقي</th>
                   <th>الحالة</th>
-                  <th>تحصيل</th>
+                  <th>إجراءات</th>
                 </tr>
               </thead>
               <tbody id="ordersTableBody"></tbody>
@@ -208,7 +211,7 @@
         </div>
       </section>
 
-      <!-- الخزنة والمحاسبة (المرحلة 3) -->
+      <!-- الخزنة والمحاسبة -->
       <section id="treasuryTab" class="tab-panel hidden">
         <div class="stats-grid">
           <div class="stat-card success"><div>رصيد كاش</div><div id="balCash" class="num">0</div></div>
@@ -282,7 +285,10 @@
         </div>
 
         <div class="card">
-          <h3>سجل الإيرادات (الدفعات والتسويات)</h3>
+          <div class="topbar" style="margin-bottom:10px;">
+            <h3 style="margin:0;">سجل الإيرادات (الدفعات والتسويات)</h3>
+            <button id="exportPaymentsCsvBtn" type="button" class="btn btn-ghost">تصدير CSV</button>
+          </div>
           <div class="table-wrap">
             <table>
               <thead>
@@ -421,6 +427,17 @@
           <button type="button" id="closePayModal" class="btn btn-ghost">إلغاء</button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- نافذة الفاتورة للطباعة -->
+  <div id="receiptModal" class="modal-backdrop hidden">
+    <div class="modal-card" style="max-width:600px;">
+      <div id="receiptContent" class="receipt-box"></div>
+      <div class="no-print" style="display:flex;gap:10px;margin-top:12px;">
+        <button type="button" id="printReceiptBtn" class="btn btn-primary">طباعة الفاتورة</button>
+        <button type="button" id="closeReceiptBtn" class="btn btn-ghost">إغلاق</button>
+      </div>
     </div>
   </div>
 
