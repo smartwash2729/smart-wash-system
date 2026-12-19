@@ -32,7 +32,9 @@
           <div id="currentUserBadge" style="font-size:12px;opacity:.8;"></div>
         </div>
       </div>
-      <button class="nav-btn active" data-tab="overviewTab">الرئيسية (المرحلة 1)</button>
+      <button class="nav-btn active" data-tab="overviewTab">لوحة التحكم (Dashboard)</button>
+      <button class="nav-btn" data-tab="newOrderTab" data-perm="orders">تسجيل طلب جديد</button>
+      <button class="nav-btn" data-tab="customersTab" data-perm="orders">العملاء</button>
       <button class="nav-btn" data-tab="staffTab" data-perm="manage_staff">إدارة الموظفين</button>
       <button class="nav-btn" data-tab="logsTab" data-perm="view_logs">سجل النشاط</button>
       <button class="nav-btn" data-tab="securityTab">تغيير كلمة المرور</button>
@@ -42,15 +44,169 @@
 
     <main class="main">
       <div class="topbar">
-        <h1 id="pageTitle" style="margin:0;">نظرة عامة</h1>
+        <h1 id="pageTitle" style="margin:0;">لوحة التحكم</h1>
         <span id="waBadge">واتساب المغسلة: 01030001079</span>
       </div>
 
-      <section id="overviewTab" class="tab-panel card">
-        <h3>المرحلة الأولى جاهزة</h3>
-        <p>تم تفعيل المصادقة، الصلاحيات، سجل النشاط، وتثبيت PWA. الخطوة القادمة هي ربط الطلبات والعملاء والخزنة.</p>
+      <!-- لوحة التحكم الرئيسية -->
+      <section id="overviewTab" class="tab-panel">
+        <div class="stats-grid">
+          <div class="stat-card"><div>إجمالي الطلبات</div><div id="statTotal" class="num">0</div></div>
+          <div class="stat-card"><div>جديدة</div><div id="statNew" class="num">0</div></div>
+          <div class="stat-card"><div>تحت التجهيز</div><div id="statProgress" class="num">0</div></div>
+          <div class="stat-card success"><div>جاهزة للتسليم</div><div id="statReady" class="num">0</div></div>
+          <div class="stat-card danger"><div>متأخرة</div><div id="statLate" class="num">0</div></div>
+          <div class="stat-card success"><div>المحصل (ج.م)</div><div id="statPaid" class="num">0</div></div>
+          <div class="stat-card danger"><div>المتبقي (ج.م)</div><div id="statDue" class="num">0</div></div>
+        </div>
+
+        <div class="card">
+          <h3>تسليمات اليوم والمتأخرات</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>رقم الطلب</th>
+                  <th>العميل</th>
+                  <th>الهاتف</th>
+                  <th>موعد التسليم</th>
+                  <th>المتبقي</th>
+                  <th>الحالة</th>
+                </tr>
+              </thead>
+              <tbody id="dueOrdersBody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="topbar" style="margin-bottom:10px;">
+            <h3 style="margin:0;">جدول الطلبات</h3>
+            <input id="orderSearchInput" type="text" placeholder="بحث بالاسم / الكود / الهاتف / رقم الطلب" style="max-width:320px;margin:0;" />
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>رقم الطلب</th>
+                  <th>العميل</th>
+                  <th>الهاتف</th>
+                  <th>المنتجات</th>
+                  <th>الاستلام</th>
+                  <th>التسليم</th>
+                  <th>الإجمالي</th>
+                  <th>المدفوع</th>
+                  <th>المتبقي</th>
+                  <th>الحالة</th>
+                </tr>
+              </thead>
+              <tbody id="ordersTableBody"></tbody>
+            </table>
+          </div>
+        </div>
       </section>
 
+      <!-- تسجيل طلب جديد -->
+      <section id="newOrderTab" class="tab-panel card hidden">
+        <h3>تسجيل طلب جديد</h3>
+        <form id="orderForm">
+          <div class="grid-2">
+            <div>
+              <label for="custLookup">بحث عميل سابق (رقم هاتف أو كود)</label>
+              <input id="custLookup" type="text" placeholder="اكتب رقم التليفون أو كود العميل..." />
+            </div>
+            <div>
+              <label for="custCode">كود العميل (تلقائي للجديد)</label>
+              <input id="custCode" type="text" readonly placeholder="سيتم إنشاؤه تلقائياً" />
+            </div>
+            <div>
+              <label for="custName">اسم العميل *</label>
+              <input id="custName" type="text" required />
+            </div>
+            <div>
+              <label for="custPhone">رقم واتساب *</label>
+              <input id="custPhone" type="text" required />
+            </div>
+            <div>
+              <label for="custPhone2">رقم إضافي</label>
+              <input id="custPhone2" type="text" />
+            </div>
+            <div>
+              <label for="custAddress">العنوان</label>
+              <input id="custAddress" type="text" />
+            </div>
+          </div>
+
+          <hr style="border:0;border-top:1px solid var(--border);margin:14px 0;" />
+          <div class="topbar" style="margin-bottom:8px;">
+            <h4 style="margin:0;">المنتجات</h4>
+            <button type="button" id="addItemBtn" class="btn btn-ghost">+ إضافة منتج</button>
+          </div>
+          <div id="orderItemsContainer"></div>
+
+          <hr style="border:0;border-top:1px solid var(--border);margin:14px 0;" />
+          <div class="grid-2">
+            <div>
+              <label for="orderDueDate">موعد التسليم المتوقع *</label>
+              <input id="orderDueDate" type="date" required />
+            </div>
+            <div>
+              <label for="orderDiscount">خصم اختياري (ج.م)</label>
+              <input id="orderDiscount" type="number" min="0" value="0" />
+            </div>
+            <div>
+              <label for="orderPaid">المبلغ المدفوع عند الاستلام (ج.م)</label>
+              <input id="orderPaid" type="number" min="0" value="0" />
+            </div>
+            <div>
+              <label for="orderPayMethod">طريقة الدفع</label>
+              <select id="orderPayMethod">
+                <option value="كاش">كاش</option>
+                <option value="InstaPay">InstaPay</option>
+                <option value="Vodafone Cash">Vodafone Cash</option>
+              </select>
+            </div>
+            <div style="grid-column:1/-1;">
+              <label for="orderNotes">ملاحظات</label>
+              <input id="orderNotes" type="text" placeholder="أي ملاحظات على السجاد أو البطاطين..." />
+            </div>
+          </div>
+
+          <div class="stats-grid" style="margin-top:10px;">
+            <div class="stat-card"><div>الإجمالي قبل الخصم</div><div id="calcSubtotal" class="num">0</div></div>
+            <div class="stat-card"><div>الصافي بعد الخصم</div><div id="calcTotal" class="num">0</div></div>
+            <div class="stat-card danger"><div>المتبقي على العميل</div><div id="calcRemaining" class="num">0</div></div>
+          </div>
+
+          <div id="orderMsg" class="error"></div>
+          <button type="submit" class="btn btn-primary" style="width:100%;">حفظ وتسجيل الطلب</button>
+        </form>
+      </section>
+
+      <!-- قائمة العملاء -->
+      <section id="customersTab" class="tab-panel card hidden">
+        <div class="topbar" style="margin-bottom:10px;">
+          <h3 style="margin:0;">دليل العملاء</h3>
+          <input id="customerSearchInput" type="text" placeholder="بحث بالاسم / الكود / الهاتف" style="max-width:300px;margin:0;" />
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>الكود</th>
+                <th>الاسم</th>
+                <th>الهاتف</th>
+                <th>العنوان</th>
+                <th>عدد الطلبات</th>
+                <th>المتبقي عليه</th>
+              </tr>
+            </thead>
+            <tbody id="customersTableBody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- إدارة الموظفين -->
       <section id="staffTab" class="tab-panel card hidden">
         <h3>إضافة / تحديث موظف</h3>
         <form id="staffForm" class="grid-2">
@@ -81,35 +237,41 @@
           </div>
         </form>
         <div id="staffMsg" class="error"></div>
-        <table>
-          <thead>
-            <tr>
-              <th>الاسم</th>
-              <th>Username</th>
-              <th>الصلاحيات</th>
-              <th>الحالة</th>
-              <th>إجراء</th>
-            </tr>
-          </thead>
-          <tbody id="staffTableBody"></tbody>
-        </table>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>الاسم</th>
+                <th>Username</th>
+                <th>الصلاحيات</th>
+                <th>الحالة</th>
+                <th>إجراء</th>
+              </tr>
+            </thead>
+            <tbody id="staffTableBody"></tbody>
+          </table>
+        </div>
       </section>
 
+      <!-- سجل النشاط -->
       <section id="logsTab" class="tab-panel card hidden">
         <h3>سجل النشاط (Activity Log)</h3>
-        <table>
-          <thead>
-            <tr>
-              <th>الوقت</th>
-              <th>المستخدم</th>
-              <th>العملية</th>
-              <th>التفاصيل</th>
-            </tr>
-          </thead>
-          <tbody id="logsTableBody"></tbody>
-        </table>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>الوقت</th>
+                <th>المستخدم</th>
+                <th>العملية</th>
+                <th>التفاصيل</th>
+              </tr>
+            </thead>
+            <tbody id="logsTableBody"></tbody>
+          </table>
+        </div>
       </section>
 
+      <!-- تغيير كلمة المرور -->
       <section id="securityTab" class="tab-panel card hidden">
         <h3>تغيير كلمة المرور</h3>
         <form id="passwordForm" style="max-width:420px;">
