@@ -24,12 +24,13 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 const firebaseConfig = {
-  apiKey: "PUT_YOUR_API_KEY",
-  authDomain: "PUT_YOUR_AUTH_DOMAIN",
-  projectId: "PUT_YOUR_PROJECT_ID",
-  storageBucket: "PUT_YOUR_STORAGE_BUCKET",
-  messagingSenderId: "PUT_YOUR_SENDER_ID",
-  appId: "PUT_YOUR_APP_ID"
+  apiKey: "AIzaSyDBfCnFavUg7K6SO39N8GBd90IDwfv3ChM",
+  authDomain: "smart-wash-a96da.firebaseapp.com",
+  projectId: "smart-wash-a96da",
+  storageBucket: "smart-wash-a96da.firebasestorage.app",
+  messagingSenderId: "497200990909",
+  appId: "1:497200990909:web:4256b2e64f801671c0c5d4",
+  measurementId: "G-RYFT45LZQ2"
 };
 
 const app = initializeApp(firebaseConfig);
