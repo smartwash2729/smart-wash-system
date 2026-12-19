@@ -237,3 +237,23 @@ th, td {
 @media (max-width: 768px) {
   .item-row { grid-template-columns: 1fr 1fr; }
 }
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(6, 40, 99, 0.55);
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  z-index: 999;
+}
+
+.modal-card {
+  width: 100%;
+  max-width: 520px;
+  background: var(--card);
+  border-radius: 14px;
+  padding: 20px;
+  border: 1px solid var(--border);
+  max-height: 90vh;
+  overflow-y: auto;
+}
