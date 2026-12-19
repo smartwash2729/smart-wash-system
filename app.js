@@ -14,6 +14,7 @@ import {
   getDoc,
   setDoc,
   updateDoc,
+  deleteDoc,
   collection,
   addDoc,
   query,
@@ -46,6 +47,7 @@ let allOrders = [];
 let allPayments = [];
 let allExpenses = [];
 let activePayOrder = null;
+let editingStaffId = null;
 
 if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register("./sw.js").catch(() => {});
@@ -847,18 +849,30 @@ document.getElementById("staffForm").addEventListener("submit", async (e) => {
   const name = document.getElementById("staffName").value.trim();
   const username = document.getElementById("staffUsername").value.trim().toLowerCase();
   const perms = [...document.querySelectorAll(".perms input:checked")].map((i) => i.value);
-  await setDoc(doc(db, "users", `pending_${username}`), {
-    name,
-    username,
-    email: `${username}${DOMAIN_SUFFIX}`,
-    role: "staff",
-    permissions: perms,
-    active: true,
-    updatedAt: serverTimestamp()
-  });
-  await writeActivityLog("STAFF_SAVE", `حفظ بيانات وصلاحيات الموظف ${username}`);
+  const docId = editingStaffId || `pending_${username}`;
+
+  await setDoc(
+    doc(db, "users", docId),
+    {
+      name,
+      username,
+      email: `${username}${DOMAIN_SUFFIX}`,
+      role: "staff",
+      permissions: perms,
+      active: true,
+      updatedAt: serverTimestamp()
+    },
+    { merge: true }
+  );
+
+  await writeActivityLog(
+    editingStaffId ? "STAFF_UPDATE" : "STAFF_SAVE",
+    `${editingStaffId ? "تعديل" : "حفظ"} بيانات وصلاحيات الموظف ${username}`
+  );
+  editingStaffId = null;
+  document.getElementById("staffUsername").disabled = false;
   msg.style.color = "#15803d";
-  msg.textContent = "تم حفظ ملف الموظف. أنشئ له نفس البريد في Firebase Auth لتفعيل الدخول.";
+  msg.textContent = "تم حفظ بيانات وصلاحيات الموظف بنجاح.";
   e.target.reset();
 });
 
@@ -868,24 +882,59 @@ function subscribeStaff() {
     tbody.innerHTML = "";
     snap.forEach((d) => {
       const u = d.data();
+      const isSuper = u.role === "super_admin";
       const tr = document.createElement("tr");
       tr.innerHTML = `
         <td>${u.name || "-"}</td>
         <td>${u.username || "-"}</td>
         <td>${(u.permissions || []).join(", ") || u.role}</td>
         <td>${u.active === false ? "موقوف" : "نشط"}</td>
-        <td><button class="btn btn-ghost" data-toggle="${d.id}" data-active="${u.active !== false}">
-          ${u.active === false ? "تفعيل" : "إيقاف"}
-        </button></td>
+        <td style="white-space:nowrap;display:flex;gap:6px;">
+          <button class="btn btn-ghost btn-edit-staff" data-id="${d.id}">تعديل</button>
+          <button class="btn btn-ghost" data-toggle="${d.id}" data-active="${u.active !== false}">
+            ${u.active === false ? "تفعيل" : "إيقاف"}
+          </button>
+          ${!isSuper ? `<button class="btn btn-danger btn-del-staff" data-id="${d.id}" data-user="${u.username || d.id}">حذف</button>` : ""}
+        </td>
       `;
       tbody.appendChild(tr);
     });
+
+    tbody.querySelectorAll(".btn-edit-staff").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const id = btn.dataset.id;
+        const snapDoc = await getDoc(doc(db, "users", id));
+        if (!snapDoc.exists()) return;
+        const u = snapDoc.data();
+        editingStaffId = id;
+        document.getElementById("staffName").value = u.name || "";
+        document.getElementById("staffUsername").value = u.username || "";
+        document.getElementById("staffUsername").disabled = true;
+        const perms = new Set(u.permissions || []);
+        document.querySelectorAll(".perms input").forEach((chk) => {
+          chk.checked = perms.has(chk.value);
+        });
+        document.getElementById("staffMsg").style.color = "#062863";
+        document.getElementById("staffMsg").textContent = `جاري تعديل: ${u.name || id}`;
+      });
+    });
+
     tbody.querySelectorAll("[data-toggle]").forEach((btn) => {
       btn.addEventListener("click", async () => {
         const id = btn.dataset.toggle;
         const nextActive = btn.dataset.active !== "true";
         await updateDoc(doc(db, "users", id), { active: nextActive });
         await writeActivityLog("STAFF_STATUS", `${nextActive ? "تفعيل" : "إيقاف"} الحساب ${id}`);
+      });
+    });
+
+    tbody.querySelectorAll(".btn-del-staff").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const id = btn.dataset.id;
+        const uname = btn.dataset.user;
+        if (!confirm(`تأكيد حذف سجل الموظف (${uname}) من النظام؟`)) return;
+        await deleteDoc(doc(db, "users", id));
+        await writeActivityLog("STAFF_DELETE", `حذف سجل الموظف ${uname} (${id})`);
       });
     });
   });
