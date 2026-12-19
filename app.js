@@ -40,6 +40,8 @@ const db = getFirestore(app);
 const DOMAIN_SUFFIX = "@smartwash.local";
 let currentProfile = null;
 let deferredPrompt = null;
+let allCustomers = [];
+let allOrders = [];
 
 if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register("./sw.js").catch(() => {});
@@ -72,23 +74,42 @@ async function writeActivityLog(action, details) {
 function applyPermissions(profile) {
   const isSuper = profile.role === "super_admin";
   const perms = new Set(profile.permissions || []);
-
   document.querySelectorAll("[data-perm]").forEach((el) => {
     const needed = el.dataset.perm;
-    const allowed = isSuper || perms.has(needed);
-    el.classList.toggle("hidden", !allowed);
+    el.classList.toggle("hidden", !(isSuper || perms.has(needed)));
   });
 }
 
+function todayISO() {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function getEffectiveStatus(order) {
+  if (order.status === "delivered" || order.status === "cancelled") return order.status;
+  if (order.dueDate && order.dueDate < todayISO()) return "late";
+  return order.status || "new";
+}
+
+function statusBadge(status) {
+  const map = {
+    new: ["جديد", "badge-new"],
+    in_progress: ["تحت التجهيز", "badge-progress"],
+    ready: ["جاهز للتسليم", "badge-ready"],
+    delivered: ["تم التسليم", "badge-delivered"],
+    late: ["متأخر", "badge-late"]
+  };
+  const [label, cls] = map[status] || ["جديد", "badge-new"];
+  return `<span class="badge ${cls}">${label}</span>`;
+}
+
+// تسجيل الدخول والخروج
 document.getElementById("loginForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   const errEl = document.getElementById("loginError");
   errEl.textContent = "";
-
   const rawUser = document.getElementById("loginUsername").value.trim().toLowerCase();
   const password = document.getElementById("loginPassword").value;
   const email = rawUser.includes("@") ? rawUser : `${rawUser}${DOMAIN_SUFFIX}`;
-
   try {
     await signInWithEmailAndPassword(auth, email, password);
   } catch {
@@ -99,32 +120,28 @@ document.getElementById("loginForm").addEventListener("submit", async (e) => {
 onAuthStateChanged(auth, async (user) => {
   const loginScreen = document.getElementById("loginScreen");
   const appShell = document.getElementById("appShell");
-
   if (!user) {
     currentProfile = null;
     appShell.classList.add("hidden");
     loginScreen.classList.remove("hidden");
     return;
   }
-
   const snap = await getDoc(doc(db, "users", user.uid));
   if (!snap.exists() || snap.data().active === false) {
     await signOut(auth);
     document.getElementById("loginError").textContent = "الحساب موقوف أو غير مربوط بصلاحيات.";
     return;
   }
-
   currentProfile = { uid: user.uid, ...snap.data() };
   loginScreen.classList.add("hidden");
   appShell.classList.remove("hidden");
-
-  document.getElementById("currentUserBadge").textContent =
-    `${currentProfile.name} (${currentProfile.role})`;
-
+  document.getElementById("currentUserBadge").textContent = `${currentProfile.name} (${currentProfile.role})`;
   applyPermissions(currentProfile);
   await writeActivityLog("LOGIN", "تسجيل دخول إلى النظام");
   subscribeStaff();
   subscribeLogs();
+  subscribeCustomers();
+  subscribeOrders();
 });
 
 document.querySelectorAll(".nav-btn[data-tab]").forEach((btn) => {
@@ -142,19 +159,346 @@ document.getElementById("logoutBtn").addEventListener("click", async () => {
   await signOut(auth);
 });
 
+// ========================
+// المرحلة 2: العملاء والطلبات
+// ========================
+const itemsContainer = document.getElementById("orderItemsContainer");
+
+function createItemRow() {
+  const row = document.createElement("div");
+  row.className = "item-row";
+  row.innerHTML = `
+    <div>
+      <label>المنتج</label>
+      <select class="it-type">
+        <option value="سجاد">سجاد (بالمتر)</option>
+        <option value="بطاطين">بطاطين (بالقطعة)</option>
+        <option value="لحاف">لحاف (بالقطعة)</option>
+      </select>
+    </div>
+    <div>
+      <label class="lbl-a">الطول (م)</label>
+      <input type="number" step="0.1" min="0" value="1" class="it-a" />
+    </div>
+    <div>
+      <label class="lbl-b">العرض (م)</label>
+      <input type="number" step="0.1" min="0" value="1" class="it-b" />
+    </div>
+    <div>
+      <label class="lbl-price">سعر المتر</label>
+      <input type="number" step="1" min="0" value="35" class="it-price" />
+    </div>
+    <div>
+      <label>الإجمالي</label>
+      <input type="text" class="it-total" readonly value="35" />
+    </div>
+    <button type="button" class="btn btn-danger btn-del-item" style="margin-bottom:12px;">حذف</button>
+  `;
+
+  const typeSel = row.querySelector(".it-type");
+  const aInput = row.querySelector(".it-a");
+  const bInput = row.querySelector(".it-b");
+  const priceInput = row.querySelector(".it-price");
+  const lblA = row.querySelector(".lbl-a");
+  const lblB = row.querySelector(".lbl-b");
+  const lblPrice = row.querySelector(".lbl-price");
+
+  function syncLabels() {
+    if (typeSel.value === "سجاد") {
+      lblA.textContent = "الطول (م)";
+      lblB.textContent = "العرض (م)";
+      bInput.parentElement.style.display = "block";
+      lblPrice.textContent = "سعر المتر";
+    } else {
+      lblA.textContent = "عدد القطع";
+      bInput.parentElement.style.display = "none";
+      lblPrice.textContent = "سعر القطعة";
+    }
+    recalcOrderTotals();
+  }
+
+  typeSel.addEventListener("change", syncLabels);
+  [aInput, bInput, priceInput].forEach((inp) => inp.addEventListener("input", recalcOrderTotals));
+  row.querySelector(".btn-del-item").addEventListener("click", () => {
+    row.remove();
+    recalcOrderTotals();
+  });
+
+  itemsContainer.appendChild(row);
+  syncLabels();
+}
+
+function recalcOrderTotals() {
+  let subtotal = 0;
+  itemsContainer.querySelectorAll(".item-row").forEach((row) => {
+    const type = row.querySelector(".it-type").value;
+    const a = parseFloat(row.querySelector(".it-a").value) || 0;
+    const b = parseFloat(row.querySelector(".it-b").value) || 0;
+    const price = parseFloat(row.querySelector(".it-price").value) || 0;
+    const lineTotal = type === "سجاد" ? a * b * price : a * price;
+    row.querySelector(".it-total").value = lineTotal.toFixed(2);
+    subtotal += lineTotal;
+  });
+  const discount = parseFloat(document.getElementById("orderDiscount").value) || 0;
+  const total = Math.max(0, subtotal - discount);
+  const paid = parseFloat(document.getElementById("orderPaid").value) || 0;
+  const remaining = Math.max(0, total - paid);
+
+  document.getElementById("calcSubtotal").textContent = subtotal.toFixed(0);
+  document.getElementById("calcTotal").textContent = total.toFixed(0);
+  document.getElementById("calcRemaining").textContent = remaining.toFixed(0);
+}
+
+document.getElementById("addItemBtn").addEventListener("click", createItemRow);
+document.getElementById("orderDiscount").addEventListener("input", recalcOrderTotals);
+document.getElementById("orderPaid").addEventListener("input", recalcOrderTotals);
+createItemRow();
+
+// بحث عميل سابق تلقائياً
+document.getElementById("custLookup").addEventListener("input", (e) => {
+  const q = e.target.value.trim().toLowerCase();
+  if (!q) return;
+  const found = allCustomers.find(
+    (c) => (c.phone || "").includes(q) || (c.code || "").toLowerCase() === q
+  );
+  if (found) {
+    document.getElementById("custCode").value = found.code || "";
+    document.getElementById("custName").value = found.name || "";
+    document.getElementById("custPhone").value = found.phone || "";
+    document.getElementById("custPhone2").value = found.phone2 || "";
+    document.getElementById("custAddress").value = found.address || "";
+  }
+});
+
+// حفظ طلب جديد
+document.getElementById("orderForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const msg = document.getElementById("orderMsg");
+  msg.textContent = "";
+
+  const name = document.getElementById("custName").value.trim();
+  const phone = document.getElementById("custPhone").value.trim();
+  const phone2 = document.getElementById("custPhone2").value.trim();
+  const address = document.getElementById("custAddress").value.trim();
+  let custCode = document.getElementById("custCode").value.trim();
+
+  const items = [];
+  itemsContainer.querySelectorAll(".item-row").forEach((row) => {
+    const type = row.querySelector(".it-type").value;
+    const a = parseFloat(row.querySelector(".it-a").value) || 0;
+    const b = parseFloat(row.querySelector(".it-b").value) || 0;
+    const price = parseFloat(row.querySelector(".it-price").value) || 0;
+    const lineTotal = type === "سجاد" ? a * b * price : a * price;
+    if (lineTotal > 0) items.push({ type, a, b, price, lineTotal });
+  });
+
+  if (!items.length) {
+    msg.style.color = "#d92d20";
+    msg.textContent = "أضف منتجاً واحداً على الأقل بسعر صحيح.";
+    return;
+  }
+
+  // إنشاء كود عميل لو جديد
+  let existingCust = allCustomers.find((c) => c.phone === phone || (custCode && c.code === custCode));
+  if (!existingCust) {
+    custCode = `C-${1001 + allCustomers.length}`;
+    await setDoc(doc(db, "customers", custCode), {
+      code: custCode,
+      name,
+      phone,
+      phone2,
+      address,
+      createdAt: serverTimestamp()
+    });
+  } else {
+    custCode = existingCust.code;
+  }
+
+  const orderNo = `SW-${1001 + allOrders.length}`;
+  const subtotal = items.reduce((s, i) => s + i.lineTotal, 0);
+  const discount = parseFloat(document.getElementById("orderDiscount").value) || 0;
+  const total = Math.max(0, subtotal - discount);
+  const paid = parseFloat(document.getElementById("orderPaid").value) || 0;
+  const remaining = Math.max(0, total - paid);
+  const payMethod = document.getElementById("orderPayMethod").value;
+  const dueDate = document.getElementById("orderDueDate").value;
+  const notes = document.getElementById("orderNotes").value.trim();
+
+  await setDoc(doc(db, "orders", orderNo), {
+    orderNo,
+    custCode,
+    custName: name,
+    custPhone: phone,
+    items,
+    subtotal,
+    discount,
+    total,
+    paid,
+    remaining,
+    payMethod,
+    dueDate,
+    notes,
+    status: "new",
+    createdBy: currentProfile?.username || "admin",
+    createdAt: serverTimestamp()
+  });
+
+  if (paid > 0) {
+    await addDoc(collection(db, "payments"), {
+      orderNo,
+      custCode,
+      custName: name,
+      amount: paid,
+      method: payMethod,
+      recordedBy: currentProfile?.username || "admin",
+      createdAt: serverTimestamp()
+    });
+  }
+
+  await writeActivityLog("ORDER_CREATE", `تسجيل طلب ${orderNo} للعميل ${name} بإجمالي ${total} ج.م`);
+  msg.style.color = "#15803d";
+  msg.textContent = `تم تسجيل الطلب بنجاح برقم ${orderNo}`;
+  e.target.reset();
+  itemsContainer.innerHTML = "";
+  createItemRow();
+});
+
+function subscribeCustomers() {
+  onSnapshot(collection(db, "customers"), (snap) => {
+    allCustomers = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    renderCustomers();
+  });
+}
+
+function renderCustomers() {
+  const tbody = document.getElementById("customersTableBody");
+  const q = (document.getElementById("customerSearchInput").value || "").trim().toLowerCase();
+  tbody.innerHTML = "";
+  allCustomers
+    .filter((c) => !q || (c.name || "").toLowerCase().includes(q) || (c.code || "").toLowerCase().includes(q) || (c.phone || "").includes(q))
+    .forEach((c) => {
+      const custOrders = allOrders.filter((o) => o.custCode === c.code);
+      const due = custOrders.reduce((s, o) => s + (o.remaining || 0), 0);
+      const tr = document.createElement("tr");
+      tr.innerHTML = `
+        <td>${c.code}</td>
+        <td>${c.name}</td>
+        <td>${c.phone}</td>
+        <td>${c.address || "-"}</td>
+        <td>${custOrders.length}</td>
+        <td>${due.toFixed(0)} ج.م</td>
+      `;
+      tbody.appendChild(tr);
+    });
+}
+
+document.getElementById("customerSearchInput").addEventListener("input", renderCustomers);
+
+function subscribeOrders() {
+  const q = query(collection(db, "orders"), orderBy("createdAt", "desc"));
+  onSnapshot(q, (snap) => {
+    allOrders = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    renderOrders();
+    renderCustomers();
+  });
+}
+
+function renderOrders() {
+  const tbody = document.getElementById("ordersTableBody");
+  const dueBody = document.getElementById("dueOrdersBody");
+  const search = (document.getElementById("orderSearchInput").value || "").trim().toLowerCase();
+  const today = todayISO();
+
+  let cNew = 0, cProg = 0, cReady = 0, cLate = 0, sumPaid = 0, sumDue = 0;
+  tbody.innerHTML = "";
+  dueBody.innerHTML = "";
+
+  allOrders.forEach((o) => {
+    const eff = getEffectiveStatus(o);
+    if (eff === "new") cNew++;
+    if (eff === "in_progress") cProg++;
+    if (eff === "ready") cReady++;
+    if (eff === "late") cLate++;
+    sumPaid += o.paid || 0;
+    sumDue += o.remaining || 0;
+
+    if (eff !== "delivered" && o.dueDate && o.dueDate <= today) {
+      const dtr = document.createElement("tr");
+      dtr.innerHTML = `
+        <td>${o.orderNo}</td>
+        <td>${o.custName}</td>
+        <td>${o.custPhone}</td>
+        <td>${o.dueDate}</td>
+        <td>${o.remaining || 0} ج.م</td>
+        <td>${statusBadge(eff)}</td>
+      `;
+      dueBody.appendChild(dtr);
+    }
+
+    const match = !search ||
+      (o.orderNo || "").toLowerCase().includes(search) ||
+      (o.custName || "").toLowerCase().includes(search) ||
+      (o.custCode || "").toLowerCase().includes(search) ||
+      (o.custPhone || "").includes(search);
+
+    if (!match) return;
+
+    const prods = (o.items || []).map((i) => i.type).join(" + ");
+    const createdStr = o.createdAt?.toDate ? o.createdAt.toDate().toLocaleDateString("ar-EG") : "الآن";
+    const tr = document.createElement("tr");
+    tr.innerHTML = `
+      <td>${o.orderNo}</td>
+      <td>${o.custName} (${o.custCode})</td>
+      <td>${o.custPhone}</td>
+      <td>${prods}</td>
+      <td>${createdStr}</td>
+      <td>${o.dueDate || "-"}</td>
+      <td>${o.total || 0}</td>
+      <td>${o.paid || 0}</td>
+      <td>${o.remaining || 0}</td>
+      <td>
+        <select class="status-select" data-order="${o.orderNo}" style="margin:0;padding:4px;">
+          <option value="new" ${o.status === "new" ? "selected" : ""}>جديد</option>
+          <option value="in_progress" ${o.status === "in_progress" ? "selected" : ""}>تحت التجهيز</option>
+          <option value="ready" ${o.status === "ready" ? "selected" : ""}>جاهز للتسليم</option>
+          <option value="delivered" ${o.status === "delivered" ? "selected" : ""}>تم التسليم</option>
+        </select>
+        ${eff === "late" ? statusBadge("late") : ""}
+      </td>
+    `;
+    tbody.appendChild(tr);
+  });
+
+  tbody.querySelectorAll(".status-select").forEach((sel) => {
+    sel.addEventListener("change", async () => {
+      const no = sel.dataset.order;
+      await updateDoc(doc(db, "orders", no), { status: sel.value });
+      await writeActivityLog("ORDER_STATUS", `تحديث حالة الطلب ${no} إلى ${sel.value}`);
+    });
+  });
+
+  document.getElementById("statTotal").textContent = allOrders.length;
+  document.getElementById("statNew").textContent = cNew;
+  document.getElementById("statProgress").textContent = cProg;
+  document.getElementById("statReady").textContent = cReady;
+  document.getElementById("statLate").textContent = cLate;
+  document.getElementById("statPaid").textContent = sumPaid.toFixed(0);
+  document.getElementById("statDue").textContent = sumDue.toFixed(0);
+}
+
+document.getElementById("orderSearchInput").addEventListener("input", renderOrders);
+
+// ========================
+// الموظفين وسجل النشاط
+// ========================
 document.getElementById("staffForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   const msg = document.getElementById("staffMsg");
   msg.textContent = "";
-
   const name = document.getElementById("staffName").value.trim();
   const username = document.getElementById("staffUsername").value.trim().toLowerCase();
   const perms = [...document.querySelectorAll(".perms input:checked")].map((i) => i.value);
-
-  // ملاحظة: إنشاء حساب Auth جديد من داخل المتصفح يتطلب Cloud Function أو Admin SDK
-  // هنا نسجل ملف الصلاحيات المسبق في Firestore ليُربط عند تفعيل الحساب في Auth
-  const docId = `pending_${username}`;
-  await setDoc(doc(db, "users", docId), {
+  await setDoc(doc(db, "users", `pending_${username}`), {
     name,
     username,
     email: `${username}${DOMAIN_SUFFIX}`,
@@ -163,7 +507,6 @@ document.getElementById("staffForm").addEventListener("submit", async (e) => {
     active: true,
     updatedAt: serverTimestamp()
   });
-
   await writeActivityLog("STAFF_SAVE", `حفظ بيانات وصلاحيات الموظف ${username}`);
   msg.style.color = "#15803d";
   msg.textContent = "تم حفظ ملف الموظف. أنشئ له نفس البريد في Firebase Auth لتفعيل الدخول.";
@@ -188,7 +531,6 @@ function subscribeStaff() {
       `;
       tbody.appendChild(tr);
     });
-
     tbody.querySelectorAll("[data-toggle]").forEach((btn) => {
       btn.addEventListener("click", async () => {
         const id = btn.dataset.toggle;
@@ -226,7 +568,6 @@ document.getElementById("passwordForm").addEventListener("submit", async (e) => 
   const user = auth.currentUser;
   const currentPass = document.getElementById("currentPass").value;
   const newPass = document.getElementById("newPass").value;
-
   try {
     const cred = EmailAuthProvider.credential(user.email, currentPass);
     await reauthenticateWithCredential(user, cred);
