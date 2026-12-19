@@ -42,6 +42,9 @@ let currentProfile = null;
 let deferredPrompt = null;
 let allCustomers = [];
 let allOrders = [];
+let allPayments = [];
+let allExpenses = [];
+let activePayOrder = null;
 
 if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register("./sw.js").catch(() => {});
@@ -142,6 +145,8 @@ onAuthStateChanged(auth, async (user) => {
   subscribeLogs();
   subscribeCustomers();
   subscribeOrders();
+  subscribePayments();
+  subscribeExpenses();
 });
 
 document.querySelectorAll(".nav-btn[data-tab]").forEach((btn) => {
@@ -160,7 +165,7 @@ document.getElementById("logoutBtn").addEventListener("click", async () => {
 });
 
 // ========================
-// المرحلة 2: العملاء والطلبات
+// العملاء والطلبات
 // ========================
 const itemsContainer = document.getElementById("orderItemsContainer");
 
@@ -254,7 +259,6 @@ document.getElementById("orderDiscount").addEventListener("input", recalcOrderTo
 document.getElementById("orderPaid").addEventListener("input", recalcOrderTotals);
 createItemRow();
 
-// بحث عميل سابق تلقائياً
 document.getElementById("custLookup").addEventListener("input", (e) => {
   const q = e.target.value.trim().toLowerCase();
   if (!q) return;
@@ -270,7 +274,6 @@ document.getElementById("custLookup").addEventListener("input", (e) => {
   }
 });
 
-// حفظ طلب جديد
 document.getElementById("orderForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   const msg = document.getElementById("orderMsg");
@@ -298,8 +301,7 @@ document.getElementById("orderForm").addEventListener("submit", async (e) => {
     return;
   }
 
-  // إنشاء كود عميل لو جديد
-  let existingCust = allCustomers.find((c) => c.phone === phone || (custCode && c.code === custCode));
+  const existingCust = allCustomers.find((c) => c.phone === phone || (custCode && c.code === custCode));
   if (!existingCust) {
     custCode = `C-${1001 + allCustomers.length}`;
     await setDoc(doc(db, "customers", custCode), {
@@ -348,6 +350,7 @@ document.getElementById("orderForm").addEventListener("submit", async (e) => {
       orderNo,
       custCode,
       custName: name,
+      type: "payment",
       amount: paid,
       method: payMethod,
       recordedBy: currentProfile?.username || "admin",
@@ -400,6 +403,7 @@ function subscribeOrders() {
     allOrders = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
     renderOrders();
     renderCustomers();
+    recalcTreasury();
   });
 }
 
@@ -465,6 +469,11 @@ function renderOrders() {
         </select>
         ${eff === "late" ? statusBadge("late") : ""}
       </td>
+      <td>
+        ${(o.remaining || 0) > 0
+          ? `<button class="btn btn-ghost btn-pay" data-order="${o.orderNo}">تحصيل</button>`
+          : "خالص"}
+      </td>
     `;
     tbody.appendChild(tr);
   });
@@ -474,6 +483,19 @@ function renderOrders() {
       const no = sel.dataset.order;
       await updateDoc(doc(db, "orders", no), { status: sel.value });
       await writeActivityLog("ORDER_STATUS", `تحديث حالة الطلب ${no} إلى ${sel.value}`);
+    });
+  });
+
+  tbody.querySelectorAll(".btn-pay").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const order = allOrders.find((o) => o.orderNo === btn.dataset.order);
+      if (!order) return;
+      activePayOrder = order;
+      document.getElementById("payModalOrderNo").textContent = order.orderNo;
+      document.getElementById("payModalInfo").textContent =
+        `العميل: ${order.custName} — المتبقي: ${order.remaining || 0} ج.م`;
+      document.getElementById("payModalAmount").value = order.remaining || 0;
+      document.getElementById("payModal").classList.remove("hidden");
     });
   });
 
@@ -487,6 +509,228 @@ function renderOrders() {
 }
 
 document.getElementById("orderSearchInput").addEventListener("input", renderOrders);
+
+// تحصيل دفعة جديدة
+document.getElementById("closePayModal").addEventListener("click", () => {
+  activePayOrder = null;
+  document.getElementById("payModal").classList.add("hidden");
+});
+
+document.getElementById("payModalForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if (!activePayOrder) return;
+  const amount = parseFloat(document.getElementById("payModalAmount").value) || 0;
+  const method = document.getElementById("payModalMethod").value;
+  if (amount <= 0) return;
+
+  const newPaid = (activePayOrder.paid || 0) + amount;
+  const newRemaining = Math.max(0, (activePayOrder.total || 0) - newPaid);
+
+  await updateDoc(doc(db, "orders", activePayOrder.orderNo), {
+    paid: newPaid,
+    remaining: newRemaining
+  });
+
+  await addDoc(collection(db, "payments"), {
+    orderNo: activePayOrder.orderNo,
+    custCode: activePayOrder.custCode,
+    custName: activePayOrder.custName,
+    type: "payment",
+    amount,
+    method,
+    recordedBy: currentProfile?.username || "admin",
+    createdAt: serverTimestamp()
+  });
+
+  await writeActivityLog("PAYMENT_COLLECT", `تحصيل ${amount} ج.م (${method}) للطلب ${activePayOrder.orderNo}`);
+  document.getElementById("payModal").classList.add("hidden");
+  activePayOrder = null;
+});
+
+// ========================
+// المرحلة 3: الخزنة والمحاسبة
+// ========================
+function subscribePayments() {
+  const q = query(collection(db, "payments"), orderBy("createdAt", "desc"), limit(200));
+  onSnapshot(q, (snap) => {
+    allPayments = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    renderPayments();
+    recalcTreasury();
+  });
+}
+
+function subscribeExpenses() {
+  const q = query(collection(db, "expenses"), orderBy("createdAt", "desc"), limit(200));
+  onSnapshot(q, (snap) => {
+    allExpenses = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    renderExpenses();
+    recalcTreasury();
+  });
+}
+
+function renderPayments() {
+  const tbody = document.getElementById("paymentsTableBody");
+  tbody.innerHTML = "";
+  allPayments.forEach((p) => {
+    const time = p.createdAt?.toDate ? p.createdAt.toDate().toLocaleString("ar-EG") : "الآن";
+    const isReversal = p.type === "reversal";
+    const tr = document.createElement("tr");
+    tr.innerHTML = `
+      <td>${time}</td>
+      <td>${p.orderNo || "-"}</td>
+      <td>${p.custName || "-"}</td>
+      <td>${isReversal ? "عكس/تسوية" : "تحصيل"}</td>
+      <td>${p.method || "-"}</td>
+      <td>${Number(p.amount || 0).toFixed(0)} ج.م</td>
+      <td>${p.recordedBy || "-"}</td>
+      <td>
+        ${!isReversal && !p.reversed
+          ? `<button class="btn btn-ghost btn-rev" data-id="${p.id}">عكس</button>`
+          : "—"}
+      </td>
+    `;
+    tbody.appendChild(tr);
+  });
+
+  tbody.querySelectorAll(".btn-rev").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const p = allPayments.find((x) => x.id === btn.dataset.id);
+      if (!p) return;
+      const amt = Math.abs(Number(p.amount || 0));
+
+      await updateDoc(doc(db, "payments", p.id), { reversed: true });
+      await addDoc(collection(db, "payments"), {
+        orderNo: p.orderNo,
+        custCode: p.custCode,
+        custName: p.custName,
+        type: "reversal",
+        refPaymentId: p.id,
+        amount: -amt,
+        method: p.method,
+        recordedBy: currentProfile?.username || "admin",
+        createdAt: serverTimestamp()
+      });
+
+      const orderSnap = await getDoc(doc(db, "orders", p.orderNo));
+      if (orderSnap.exists()) {
+        const od = orderSnap.data();
+        const nextPaid = Math.max(0, (od.paid || 0) - amt);
+        const nextRem = Math.max(0, (od.total || 0) - nextPaid);
+        await updateDoc(doc(db, "orders", p.orderNo), { paid: nextPaid, remaining: nextRem });
+      }
+
+      await writeActivityLog("PAYMENT_REVERSAL", `عكس عملية تحصيل ${amt} ج.م للطلب ${p.orderNo}`);
+    });
+  });
+}
+
+function renderExpenses() {
+  const tbody = document.getElementById("expensesTableBody");
+  tbody.innerHTML = "";
+  allExpenses.forEach((ex) => {
+    const time = ex.createdAt?.toDate ? ex.createdAt.toDate().toLocaleString("ar-EG") : "الآن";
+    const tr = document.createElement("tr");
+    tr.innerHTML = `
+      <td>${time}</td>
+      <td>${ex.category || "-"}</td>
+      <td>${ex.description || "-"}</td>
+      <td>${ex.method || "-"}</td>
+      <td>${Number(ex.amount || 0).toFixed(0)} ج.م</td>
+      <td>${ex.recordedBy || "-"}</td>
+    `;
+    tbody.appendChild(tr);
+  });
+}
+
+function recalcTreasury() {
+  const methods = ["كاش", "InstaPay", "Vodafone Cash"];
+  const netByMethod = { "كاش": 0, "InstaPay": 0, "Vodafone Cash": 0 };
+
+  let totalCollected = 0;
+  allPayments.forEach((p) => {
+    const amt = Number(p.amount || 0);
+    totalCollected += amt;
+    if (methods.includes(p.method)) netByMethod[p.method] += amt;
+  });
+
+  let totalExpenses = 0;
+  allExpenses.forEach((ex) => {
+    const amt = Number(ex.amount || 0);
+    totalExpenses += amt;
+    if (methods.includes(ex.method)) netByMethod[ex.method] -= amt;
+  });
+
+  const totalSales = allOrders.reduce((s, o) => s + (o.status === "cancelled" ? 0 : Number(o.total || 0)), 0);
+  const netProfit = totalSales - totalExpenses;
+
+  document.getElementById("balCash").textContent = netByMethod["كاش"].toFixed(0);
+  document.getElementById("balInsta").textContent = netByMethod["InstaPay"].toFixed(0);
+  document.getElementById("balVoda").textContent = netByMethod["Vodafone Cash"].toFixed(0);
+  document.getElementById("pnlSales").textContent = totalSales.toFixed(0);
+  document.getElementById("pnlCollected").textContent = totalCollected.toFixed(0);
+  document.getElementById("pnlExpenses").textContent = totalExpenses.toFixed(0);
+  document.getElementById("pnlProfit").textContent = netProfit.toFixed(0);
+}
+
+document.getElementById("expenseForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const msg = document.getElementById("expMsg");
+  msg.textContent = "";
+
+  const amount = parseFloat(document.getElementById("expAmount").value) || 0;
+  const customCat = document.getElementById("expCustomCat").value.trim();
+  const category = customCat || document.getElementById("expCategory").value;
+  const method = document.getElementById("expMethod").value;
+  const description = document.getElementById("expDesc").value.trim();
+
+  if (customCat) {
+    const sel = document.getElementById("expCategory");
+    if (![...sel.options].some((o) => o.value === customCat)) {
+      const opt = document.createElement("option");
+      opt.value = customCat;
+      opt.textContent = customCat;
+      sel.appendChild(opt);
+    }
+  }
+
+  await addDoc(collection(db, "expenses"), {
+    amount,
+    category,
+    method,
+    description,
+    recordedBy: currentProfile?.username || "admin",
+    createdAt: serverTimestamp()
+  });
+
+  await writeActivityLog("EXPENSE_CREATE", `مصروف ${amount} ج.م (${category} - ${method}): ${description}`);
+  msg.style.color = "#15803d";
+  msg.textContent = "تم تسجيل المصروف.";
+  e.target.reset();
+});
+
+document.getElementById("closeDayForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const msg = document.getElementById("closeMsg");
+  const expectedCash = Number(document.getElementById("balCash").textContent) || 0;
+  const actualCash = parseFloat(document.getElementById("actualCash").value) || 0;
+  const diff = actualCash - expectedCash;
+  const note = document.getElementById("closeNote").value.trim();
+
+  await addDoc(collection(db, "cash_closings"), {
+    date: todayISO(),
+    expectedCash,
+    actualCash,
+    diff,
+    note,
+    closedBy: currentProfile?.username || "admin",
+    createdAt: serverTimestamp()
+  });
+
+  await writeActivityLog("CASH_CLOSE", `إغلاق يومية ${todayISO()}: متوقع ${expectedCash} / فعلي ${actualCash} / فرق ${diff}`);
+  msg.style.color = diff === 0 ? "#15803d" : "#b45309";
+  msg.textContent = `تم الاعتماد. الفرق: ${diff.toFixed(0)} ج.م`;
+  e.target.reset();
+});
 
 // ========================
 // الموظفين وسجل النشاط
