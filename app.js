@@ -38,6 +38,7 @@ const auth = getAuth(app);
 const db = getFirestore(app);
 
 const DOMAIN_SUFFIX = "@smartwash.local";
+const LAUNDRY_WA = "01030001079";
 let currentProfile = null;
 let deferredPrompt = null;
 let allCustomers = [];
@@ -103,6 +104,84 @@ function statusBadge(status) {
   };
   const [label, cls] = map[status] || ["جديد", "badge-new"];
   return `<span class="badge ${cls}">${label}</span>`;
+}
+
+function normalizeEgPhone(phone) {
+  const digits = (phone || "").replace(/\D/g, "");
+  if (digits.startsWith("20")) return digits;
+  if (digits.startsWith("0")) return `2${digits}`;
+  return digits;
+}
+
+function buildWaLink(order) {
+  const phone = normalizeEgPhone(order.custPhone);
+  const statusLabel = {
+    new: "جديد (قيد الاستلام)",
+    in_progress: "تحت التجهيز",
+    ready: "جاهز للتسليم",
+    delivered: "تم التسليم"
+  }[order.status] || "قيد المتابعة";
+  const msg =
+    `مرحباً ${order.custName}،\n` +
+    `طلبك في *Smart Wash* رقم *${order.orderNo}* حالته: ${statusLabel}.\n` +
+    `موعد التسليم: ${order.dueDate || "-"}\n` +
+    `الإجمالي: ${order.total || 0} ج.م | المدفوع: ${order.paid || 0} ج.م | المتبقي: ${order.remaining || 0} ج.م\n` +
+    `للتواصل: ${LAUNDRY_WA}`;
+  return `https://wa.me/${phone}?text=${encodeURIComponent(msg)}`;
+}
+
+function openReceipt(order) {
+  const rows = (order.items || [])
+    .map((it) => {
+      const dims = it.type === "سجاد" ? `${it.a}×${it.b} م` : `${it.a} قطعة`;
+      return `<tr><td>${it.type}</td><td>${dims}</td><td>${it.price}</td><td>${Number(it.lineTotal || 0).toFixed(0)}</td></tr>`;
+    })
+    .join("");
+
+  document.getElementById("receiptContent").innerHTML = `
+    <div class="receipt-head">
+      <div style="display:flex;gap:10px;align-items:center;">
+        <img src="./logo.jpg" alt="Smart Wash" />
+        <div>
+          <h3 style="margin:0;color:#062863;">Smart Wash</h3>
+          <div style="font-size:12px;color:#64748b;">واتساب: ${LAUNDRY_WA}</div>
+        </div>
+      </div>
+      <div style="text-align:left;font-size:13px;">
+        <div><strong>رقم الطلب:</strong> ${order.orderNo}</div>
+        <div><strong>التسليم:</strong> ${order.dueDate || "-"}</div>
+      </div>
+    </div>
+    <p style="margin:6px 0;"><strong>العميل:</strong> ${order.custName} (${order.custCode}) — <strong>الهاتف:</strong> ${order.custPhone}</p>
+    <table style="margin-top:8px;">
+      <thead><tr><th>الصنف</th><th>المقاس/العدد</th><th>السعر</th><th>الإجمالي</th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table>
+    <div style="margin-top:12px;line-height:1.9;">
+      <div><strong>الإجمالي:</strong> ${order.total || 0} ج.م</div>
+      <div><strong>المدفوع:</strong> ${order.paid || 0} ج.م (${order.payMethod || "كاش"})</div>
+      <div><strong>المتبقي:</strong> ${order.remaining || 0} ج.م</div>
+      ${order.notes ? `<div><strong>ملاحظات:</strong> ${order.notes}</div>` : ""}
+    </div>
+  `;
+  document.getElementById("receiptModal").classList.remove("hidden");
+}
+
+document.getElementById("printReceiptBtn").addEventListener("click", () => window.print());
+document.getElementById("closeReceiptBtn").addEventListener("click", () => {
+  document.getElementById("receiptModal").classList.add("hidden");
+});
+
+function downloadCsv(filename, headers, rows) {
+  const esc = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  const csv = "\uFEFF" + [headers.map(esc).join(","), ...rows.map((r) => r.map(esc).join(","))].join("\n");
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
 }
 
 // تسجيل الدخول والخروج
@@ -326,7 +405,7 @@ document.getElementById("orderForm").addEventListener("submit", async (e) => {
   const dueDate = document.getElementById("orderDueDate").value;
   const notes = document.getElementById("orderNotes").value.trim();
 
-  await setDoc(doc(db, "orders", orderNo), {
+  const orderObj = {
     orderNo,
     custCode,
     custName: name,
@@ -343,7 +422,9 @@ document.getElementById("orderForm").addEventListener("submit", async (e) => {
     status: "new",
     createdBy: currentProfile?.username || "admin",
     createdAt: serverTimestamp()
-  });
+  };
+
+  await setDoc(doc(db, "orders", orderNo), orderObj);
 
   if (paid > 0) {
     await addDoc(collection(db, "payments"), {
@@ -361,6 +442,7 @@ document.getElementById("orderForm").addEventListener("submit", async (e) => {
   await writeActivityLog("ORDER_CREATE", `تسجيل طلب ${orderNo} للعميل ${name} بإجمالي ${total} ج.م`);
   msg.style.color = "#15803d";
   msg.textContent = `تم تسجيل الطلب بنجاح برقم ${orderNo}`;
+  openReceipt(orderObj);
   e.target.reset();
   itemsContainer.innerHTML = "";
   createItemRow();
@@ -469,10 +551,10 @@ function renderOrders() {
         </select>
         ${eff === "late" ? statusBadge("late") : ""}
       </td>
-      <td>
-        ${(o.remaining || 0) > 0
-          ? `<button class="btn btn-ghost btn-pay" data-order="${o.orderNo}">تحصيل</button>`
-          : "خالص"}
+      <td style="white-space:nowrap;">
+        <button class="btn btn-ghost btn-receipt" data-order="${o.orderNo}">فاتورة</button>
+        <a class="btn btn-ghost" href="${buildWaLink(o)}" target="_blank" rel="noopener">واتساب</a>
+        ${(o.remaining || 0) > 0 ? `<button class="btn btn-ghost btn-pay" data-order="${o.orderNo}">تحصيل</button>` : ""}
       </td>
     `;
     tbody.appendChild(tr);
@@ -483,6 +565,13 @@ function renderOrders() {
       const no = sel.dataset.order;
       await updateDoc(doc(db, "orders", no), { status: sel.value });
       await writeActivityLog("ORDER_STATUS", `تحديث حالة الطلب ${no} إلى ${sel.value}`);
+    });
+  });
+
+  tbody.querySelectorAll(".btn-receipt").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const order = allOrders.find((o) => o.orderNo === btn.dataset.order);
+      if (order) openReceipt(order);
     });
   });
 
@@ -509,6 +598,14 @@ function renderOrders() {
 }
 
 document.getElementById("orderSearchInput").addEventListener("input", renderOrders);
+
+document.getElementById("exportOrdersCsvBtn").addEventListener("click", () => {
+  downloadCsv(
+    `smart-wash-orders-${todayISO()}.csv`,
+    ["رقم الطلب", "كود العميل", "العميل", "الهاتف", "التسليم", "الإجمالي", "المدفوع", "المتبقي", "الحالة"],
+    allOrders.map((o) => [o.orderNo, o.custCode, o.custName, o.custPhone, o.dueDate, o.total, o.paid, o.remaining, o.status])
+  );
+});
 
 // تحصيل دفعة جديدة
 document.getElementById("closePayModal").addEventListener("click", () => {
@@ -548,7 +645,7 @@ document.getElementById("payModalForm").addEventListener("submit", async (e) => 
 });
 
 // ========================
-// المرحلة 3: الخزنة والمحاسبة
+// الخزنة والمحاسبة
 // ========================
 function subscribePayments() {
   const q = query(collection(db, "payments"), orderBy("createdAt", "desc"), limit(200));
@@ -623,6 +720,14 @@ function renderPayments() {
     });
   });
 }
+
+document.getElementById("exportPaymentsCsvBtn").addEventListener("click", () => {
+  downloadCsv(
+    `smart-wash-payments-${todayISO()}.csv`,
+    ["الطلب", "العميل", "النوع", "الطريقة", "المبلغ", "بواسطة"],
+    allPayments.map((p) => [p.orderNo, p.custName, p.type, p.method, p.amount, p.recordedBy])
+  );
+});
 
 function renderExpenses() {
   const tbody = document.getElementById("expensesTableBody");
