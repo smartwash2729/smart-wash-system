@@ -257,3 +257,37 @@ th, td {
   max-height: 90vh;
   overflow-y: auto;
 }
+.receipt-box {
+  border: 1px dashed #94a3b8;
+  border-radius: 12px;
+  padding: 16px;
+  background: #fff;
+}
+
+.receipt-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-bottom: 2px solid var(--navy);
+  padding-bottom: 10px;
+  margin-bottom: 12px;
+}
+
+.receipt-head img {
+  width: 56px;
+  height: 56px;
+  border-radius: 10px;
+  object-fit: cover;
+}
+
+@media print {
+  body * { visibility: hidden; }
+  #receiptModal, #receiptModal * { visibility: visible; }
+  #receiptModal {
+    position: fixed;
+    inset: 0;
+    background: #fff;
+    padding: 0;
+  }
+  .no-print { display: none !important; }
+}
