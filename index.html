@@ -35,6 +35,7 @@
       <button class="nav-btn active" data-tab="overviewTab">لوحة التحكم (Dashboard)</button>
       <button class="nav-btn" data-tab="newOrderTab" data-perm="orders">تسجيل طلب جديد</button>
       <button class="nav-btn" data-tab="customersTab" data-perm="orders">العملاء</button>
+      <button class="nav-btn" data-tab="treasuryTab" data-perm="treasury">الخزنة والمحاسبة</button>
       <button class="nav-btn" data-tab="staffTab" data-perm="manage_staff">إدارة الموظفين</button>
       <button class="nav-btn" data-tab="logsTab" data-perm="view_logs">سجل النشاط</button>
       <button class="nav-btn" data-tab="securityTab">تغيير كلمة المرور</button>
@@ -98,6 +99,7 @@
                   <th>المدفوع</th>
                   <th>المتبقي</th>
                   <th>الحالة</th>
+                  <th>تحصيل</th>
                 </tr>
               </thead>
               <tbody id="ordersTableBody"></tbody>
@@ -206,6 +208,120 @@
         </div>
       </section>
 
+      <!-- الخزنة والمحاسبة (المرحلة 3) -->
+      <section id="treasuryTab" class="tab-panel hidden">
+        <div class="stats-grid">
+          <div class="stat-card success"><div>رصيد كاش</div><div id="balCash" class="num">0</div></div>
+          <div class="stat-card"><div>رصيد InstaPay</div><div id="balInsta" class="num">0</div></div>
+          <div class="stat-card"><div>رصيد Vodafone Cash</div><div id="balVoda" class="num">0</div></div>
+          <div class="stat-card"><div>إجمالي المبيعات</div><div id="pnlSales" class="num">0</div></div>
+          <div class="stat-card success"><div>إجمالي المحصل</div><div id="pnlCollected" class="num">0</div></div>
+          <div class="stat-card danger"><div>إجمالي المصروفات</div><div id="pnlExpenses" class="num">0</div></div>
+          <div class="stat-card"><div>صافي الربح التقديري</div><div id="pnlProfit" class="num">0</div></div>
+        </div>
+
+        <div class="card">
+          <h3>تسجيل مصروف جديد</h3>
+          <form id="expenseForm" class="grid-2">
+            <div>
+              <label for="expAmount">المبلغ (ج.م) *</label>
+              <input id="expAmount" type="number" min="1" step="0.5" required />
+            </div>
+            <div>
+              <label for="expCategory">التصنيف *</label>
+              <select id="expCategory">
+                <option value="مواد تشغيل">مواد تشغيل</option>
+                <option value="مرافق">مرافق</option>
+                <option value="رواتب">رواتب</option>
+                <option value="إيجار">إيجار</option>
+                <option value="صيانة">صيانة</option>
+                <option value="نقل">نقل</option>
+                <option value="إنترنت واتصالات">إنترنت واتصالات</option>
+                <option value="أخرى">أخرى</option>
+              </select>
+            </div>
+            <div>
+              <label for="expCustomCat">إضافة تصنيف جديد (اختياري)</label>
+              <input id="expCustomCat" type="text" placeholder="مثال: أكياس تغليف" />
+            </div>
+            <div>
+              <label for="expMethod">طريقة الدفع</label>
+              <select id="expMethod">
+                <option value="كاش">كاش</option>
+                <option value="InstaPay">InstaPay</option>
+                <option value="Vodafone Cash">Vodafone Cash</option>
+              </select>
+            </div>
+            <div style="grid-column:1/-1;">
+              <label for="expDesc">الوصف *</label>
+              <input id="expDesc" type="text" required placeholder="تفاصيل المصروف..." />
+            </div>
+            <div style="grid-column:1/-1;">
+              <button type="submit" class="btn btn-primary">تسجيل المصروف</button>
+              <span id="expMsg" class="error" style="margin-right:10px;"></span>
+            </div>
+          </form>
+        </div>
+
+        <div class="card">
+          <h3>إغلاق يومية الخزنة</h3>
+          <form id="closeDayForm" class="grid-2">
+            <div>
+              <label for="actualCash">الكاش الفعلي في الدرج (ج.م)</label>
+              <input id="actualCash" type="number" step="0.5" required />
+            </div>
+            <div>
+              <label for="closeNote">ملاحظات الإغلاق</label>
+              <input id="closeNote" type="text" placeholder="مطابقة / فرق..." />
+            </div>
+            <div style="grid-column:1/-1;">
+              <button type="submit" class="btn btn-ghost">اعتماد إغلاق اليومية</button>
+              <span id="closeMsg" class="error" style="margin-right:10px;"></span>
+            </div>
+          </form>
+        </div>
+
+        <div class="card">
+          <h3>سجل الإيرادات (الدفعات والتسويات)</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>الوقت</th>
+                  <th>الطلب</th>
+                  <th>العميل</th>
+                  <th>النوع</th>
+                  <th>الطريقة</th>
+                  <th>المبلغ</th>
+                  <th>بواسطة</th>
+                  <th>تسوية/عكس</th>
+                </tr>
+              </thead>
+              <tbody id="paymentsTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>سجل المصروفات</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>الوقت</th>
+                  <th>التصنيف</th>
+                  <th>الوصف</th>
+                  <th>الطريقة</th>
+                  <th>المبلغ</th>
+                  <th>بواسطة</th>
+                </tr>
+              </thead>
+              <tbody id="expensesTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
       <!-- إدارة الموظفين -->
       <section id="staffTab" class="tab-panel card hidden">
         <h3>إضافة / تحديث موظف</h3>
@@ -284,6 +400,28 @@
         </form>
       </section>
     </main>
+  </div>
+
+  <!-- نافذة تحصيل دفعة جديدة -->
+  <div id="payModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <h3>تحصيل دفعة للطلب <span id="payModalOrderNo"></span></h3>
+      <p id="payModalInfo" style="color:var(--muted);"></p>
+      <form id="payModalForm">
+        <label for="payModalAmount">المبلغ المحصل (ج.م)</label>
+        <input id="payModalAmount" type="number" step="0.5" min="0.5" required />
+        <label for="payModalMethod">طريقة الدفع</label>
+        <select id="payModalMethod">
+          <option value="كاش">كاش</option>
+          <option value="InstaPay">InstaPay</option>
+          <option value="Vodafone Cash">Vodafone Cash</option>
+        </select>
+        <div style="display:flex;gap:10px;">
+          <button type="submit" class="btn btn-primary">تأكيد التحصيل</button>
+          <button type="button" id="closePayModal" class="btn btn-ghost">إلغاء</button>
+        </div>
+      </form>
+    </div>
   </div>
 
   <script type="module" src="./app.js"></script>
