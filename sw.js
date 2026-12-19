@@ -1,4 +1,4 @@
-const CACHE_NAME = "smart-wash-v1";
+const CACHE_NAME = "smart-wash-v2";
 const ASSETS = [
   "./",
   "./index.html",
