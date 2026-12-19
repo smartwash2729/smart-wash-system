@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Smart Wash — نظام الإدارة</title>
+  <link rel="manifest" href="./manifest.json" />
+  <meta name="theme-color" content="#062863" />
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <section id="loginScreen" class="auth-screen">
+    <form id="loginForm" class="auth-card">
+      <img src="./logo.jpg" alt="Smart Wash" class="brand-logo" />
+      <h2>Smart Wash</h2>
+      <p>تسجيل الدخول إلى لوحة الإدارة</p>
+      <label for="loginUsername">اسم المستخدم (Username)</label>
+      <input id="loginUsername" type="text" required autocomplete="username" />
+      <label for="loginPassword">كلمة المرور</label>
+      <input id="loginPassword" type="password" required autocomplete="current-password" />
+      <div id="loginError" class="error"></div>
+      <button type="submit" class="btn btn-primary" style="width:100%;">دخول</button>
+    </form>
+  </section>
+
+  <div id="appShell" class="app-shell hidden">
+    <aside class="sidebar">
+      <div class="sidebar-brand">
+        <img src="./logo.jpg" alt="Logo" />
+        <div>
+          <strong>Smart Wash</strong>
+          <div id="currentUserBadge" style="font-size:12px;opacity:.8;"></div>
+        </div>
+      </div>
+      <button class="nav-btn active" data-tab="overviewTab">الرئيسية (المرحلة 1)</button>
+      <button class="nav-btn" data-tab="staffTab" data-perm="manage_staff">إدارة الموظفين</button>
+      <button class="nav-btn" data-tab="logsTab" data-perm="view_logs">سجل النشاط</button>
+      <button class="nav-btn" data-tab="securityTab">تغيير كلمة المرور</button>
+      <button id="installAppBtn" class="nav-btn hidden">تثبيت على سطح المكتب</button>
+      <button id="logoutBtn" class="btn btn-danger" style="margin-top:auto;">تسجيل الخروج</button>
+    </aside>
+
+    <main class="main">
+      <div class="topbar">
+        <h1 id="pageTitle" style="margin:0;">نظرة عامة</h1>
+        <span id="waBadge">واتساب المغسلة: 01030001079</span>
+      </div>
+
+      <section id="overviewTab" class="tab-panel card">
+        <h3>المرحلة الأولى جاهزة</h3>
+        <p>تم تفعيل المصادقة، الصلاحيات، سجل النشاط، وتثبيت PWA. الخطوة القادمة هي ربط الطلبات والعملاء والخزنة.</p>
+      </section>
+
+      <section id="staffTab" class="tab-panel card hidden">
+        <h3>إضافة / تحديث موظف</h3>
+        <form id="staffForm" class="grid-2">
+          <div>
+            <label for="staffName">اسم الموظف</label>
+            <input id="staffName" type="text" required />
+          </div>
+          <div>
+            <label for="staffUsername">Username (بدون مسافات)</label>
+            <input id="staffUsername" type="text" required />
+          </div>
+          <div>
+            <label for="staffPassword">كلمة المرور الأولية</label>
+            <input id="staffPassword" type="password" minlength="8" required />
+          </div>
+          <div>
+            <label>الصلاحيات</label>
+            <div class="perms">
+              <label><input type="checkbox" value="orders" checked /> استقبال/طلبات</label>
+              <label><input type="checkbox" value="treasury" /> حسابات/خزنة</label>
+              <label><input type="checkbox" value="delivery" /> تسليم</label>
+              <label><input type="checkbox" value="reports" /> تقارير</label>
+              <label><input type="checkbox" value="view_logs" /> سجل النشاط</label>
+            </div>
+          </div>
+          <div style="grid-column:1/-1;">
+            <button type="submit" class="btn btn-primary">حفظ الموظف</button>
+          </div>
+        </form>
+        <div id="staffMsg" class="error"></div>
+        <table>
+          <thead>
+            <tr>
+              <th>الاسم</th>
+              <th>Username</th>
+              <th>الصلاحيات</th>
+              <th>الحالة</th>
+              <th>إجراء</th>
+            </tr>
+          </thead>
+          <tbody id="staffTableBody"></tbody>
+        </table>
+      </section>
+
+      <section id="logsTab" class="tab-panel card hidden">
+        <h3>سجل النشاط (Activity Log)</h3>
+        <table>
+          <thead>
+            <tr>
+              <th>الوقت</th>
+              <th>المستخدم</th>
+              <th>العملية</th>
+              <th>التفاصيل</th>
+            </tr>
+          </thead>
+          <tbody id="logsTableBody"></tbody>
+        </table>
+      </section>
+
+      <section id="securityTab" class="tab-panel card hidden">
+        <h3>تغيير كلمة المرور</h3>
+        <form id="passwordForm" style="max-width:420px;">
+          <label for="currentPass">كلمة المرور الحالية</label>
+          <input id="currentPass" type="password" required />
+          <label for="newPass">كلمة المرور الجديدة (8 أحرف فأكثر)</label>
+          <input id="newPass" type="password" minlength="8" required />
+          <button type="submit" class="btn btn-primary">تحديث كلمة المرور</button>
+          <div id="passMsg" class="error"></div>
+        </form>
+      </section>
+    </main>
+  </div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
